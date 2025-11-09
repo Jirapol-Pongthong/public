@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CP RePoint Loyalty App (with Login)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color:#f3f4f6; margin:0; padding:0; overflow-x:hidden; }
+        #app-container { margin:0 auto; min-height:100vh; display:flex; flex-direction:column; background-color:#f3f4f6; }
+        .header { padding-top:1rem; padding-bottom:1rem; background:#fff; position:sticky; top:0; z-index:30; }
+        .main-content { flex-grow:1; padding-bottom:6rem; }
+        .bottom-nav { position:fixed; bottom:0; left:0; right:0; width:100%; height:64px; background:#fff; border-top:1px solid #E5E7EB; box-shadow:0 -4px 12px rgba(0,0,0,0.05); display:flex; justify-content:space-around; align-items:center; z-index:40; }
+        .nav-item { display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; padding:0.5rem 0.25rem; color:#6B7280; font-size:0.75rem; font-weight:500; transition:color 0.15s; }
+        .nav-item.active { color:#10B981; }
+        .qr-code-wrapper-v2 { background:#10B981; border-radius:50%; padding:24px; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(0,0,0,0.1); width:250px; height:250px; }
+        #qrcode-canvas { background:white; padding:8px; border-radius:8px; }
+        .loading-spinner { border:3px solid rgba(255,255,255,0.3); border-top:3px solid #fff; border-radius:50%; width:1rem; height:1rem; animation:spin 1s linear infinite; display:inline-block; margin-right:0.5rem; vertical-align:middle; }
+        @keyframes spin { 0%{transform:rotate(0deg)}100%{transform:rotate(360deg)} }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <header class="header flex justify-between items-center px-4 py-4 bg-white shadow-sm">
+            <div class="flex items-center space-x-2">
+                <span class="text-xl font-bold text-orange-500">CP</span>
+                <span class="text-xl font-semibold text-gray-800">RePoint</span>
+            </div>
+
+            <div class="text-lg font-medium text-gray-600 hidden md:block">Hello, User!!</div>
+
+            <!-- Profile / Login area -->
+            <div id="profile-area" class="flex items-center space-x-2">
+                <div id="user-display" class="text-sm text-gray-600"></div>
+                <button id="btn-open-login" class="px-3 py-1 bg-green-500 text-white rounded-lg text-sm hidden">เข้าสู่ระบบ</button>
+                <button id="btn-signout" class="px-3 py-1 bg-red-500 text-white rounded-lg text-sm hidden">ออกจากระบบ</button>
+            </div>
+        </header>
+
+        <main id="main-content" class="main-content bg-gray-100"></main>
+
+        <nav class="bottom-nav">
+            <button id="nav-home" class="nav-item active">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1z" /></svg>
+                <span class="text-xs mt-1">HOME</span>
+            </button>
+            <button id="nav-earnings" class="nav-item">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c1.657 0 3 .895 3 2s-1.343 2-3 2-3 .895-3 2s1.343 2 3 2m0-8V4m0 12v4m-2-7h4m-4 4h4M3 12a9 9 0 1118 0 9 9 0 01-18 0z" /></svg>
+                <span class="text-xs mt-1">Earn (ทดสอบ)</span>
+            </button>
+            <button id="nav-location" class="nav-item">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                <span class="text-xs mt-1">LOCATION</span>
+            </button>
+            <button id="nav-activity" class="nav-item">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" /></svg>
+                <span class="text-xs mt-1">Activity</span>
+            </button>
+        </nav>
+
+        <div id="modal-container" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 hidden"></div>
+    </div>
+
+    <!-- Firebase + App Script -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, onSnapshot, collection, query, addDoc, serverTimestamp, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- CONFIG (ถ้าต้องการใช้ Firebase จริง ให้เซ็ตตัวแปร __firebase_config และ __initial_auth_token ใน server-side หรือ embed ก่อนโหลดหน้า) ---
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'loyalty-point-app';
+
+        // State
+        let app, db, auth;
+        let userId = null;
+        let userEmail = null;
+        let currentPoints = 0;
+        let transactions = [];
+        let currentPage = 'HOME';
+        let isLoading = false;
+        let isAuthReady = false;
+
+        // DOM
+        const mainContent = document.getElementById('main-content');
+        const modalContainer = document.getElementById('modal-container');
+        const navButtons = {
+            'HOME': document.getElementById('nav-home'),
+            'EARNINGS': document.getElementById('nav-earnings'),
+            'LOCATION': document.getElementById('nav-location'),
+            'ACTIVITY': document.getElementById('nav-activity')
+        };
+        const profileArea = document.getElementById('profile-area');
+        const userDisplay = document.getElementById('user-display');
+        const btnOpenLogin = document.getElementById('btn-open-login');
+        const btnSignout = document.getElementById('btn-signout');
+
+        const getProfileDocRef = () => doc(db, 'artifacts', appId, 'users', userId, 'data', 'profile');
+        const getTransactionsColRef = () => collection(db, 'artifacts', appId, 'users', userId, 'transactions');
+
+        // --- Utility: QR rendering ---
+        const renderQRCode = (targetElementId, textContent, size = 200) => {
+            const el = document.getElementById(targetElementId);
+            if (!el) return;
+            el.innerHTML = ''; // clear
+            if (!textContent) return;
+            // Using qrcode library (QRCode)
+            try {
+                // QRCode constructor from qrcode.min.js
+                // it will append a canvas or img into el
+                new QRCode(el, {
+                    text: textContent,
+                    width: size,
+                    height: size,
+                    colorDark : "#000000",
+                    colorLight : "#ffffff",
+                    correctLevel : QRCode.CorrectLevel.H
+                });
+            } catch (e) {
+                console.error("QR render failed:", e);
+            }
+        };
+
+        // --- Modal helpers ---
+        const showModal = (title, content, onCloseCallback = () => {}) => {
+            modalContainer.classList.remove('hidden');
+            modalContainer.innerHTML = `
+                <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm transform transition-all duration-300 scale-100">
+                    <h3 class="text-xl font-bold text-gray-800 border-b pb-2 mb-4">${title}</h3>
+                    <div class="text-gray-700 mb-6">${content}</div>
+                    <button id="modal-close-btn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2 rounded-lg transition duration-200">
+                        ปิด
+                    </button>
+                </div>
+            `;
+            document.getElementById('modal-close-btn').onclick = () => {
+                modalContainer.classList.add('hidden');
+                modalContainer.innerHTML = '';
+                onCloseCallback();
+            };
+        };
+        const hideModal = () => { modalContainer.classList.add('hidden'); modalContainer.innerHTML = ''; };
+
+        // --- Redeem (reuse from your original) ---
+        const showRedeemModal = () => {
+            const rewards = [
+                { id: 1, name: 'กาแฟฟรี 1 แก้ว', cost: 500 },
+                { id: 2, name: 'ส่วนลด 50 บาท', cost: 300 },
+                { id: 3, name: 'ของที่ระลึกพิเศษ', cost: 1000 },
+            ];
+            const rewardListHtml = rewards.map(reward => `
+                <div class="redeem-reward-item flex justify-between items-center p-3 border rounded-lg bg-gray-50">
+                    <div>
+                        <p class="font-semibold text-gray-800">${reward.name}</p>
+                        <p class="text-sm text-red-500">ใช้ ${reward.cost.toLocaleString()} Point</p>
+                    </div>
+                    <button 
+                        data-cost="${reward.cost}" 
+                        data-name="${reward.name}" 
+                        class="redeem-btn bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-4 py-2 rounded-xl disabled:opacity-30 transition duration-200 shadow-sm"
+                        ${currentPoints < reward.cost || isLoading ? 'disabled' : ''}
+                    >
+                        ${isLoading ? '<span class="loading-spinner"></span> กำลังแลก' : 'แลก'}
+                    </button>
+                </div>
+            `).join('');
+            const content = `
+                <p class="mb-4 text-sm font-medium text-gray-600">คะแนนปัจจุบัน: <span class="text-green-600 font-bold">${currentPoints.toLocaleString()} Point</span></p>
+                <div class="space-y-3">${rewardListHtml}</div>
+            `;
+            showModal('แลกรางวัล (Redeem Rewards)', content, () => {});
+            document.querySelectorAll('.redeem-btn').forEach(button => {
+                button.onclick = (e) => {
+                    if (e.target.disabled) return;
+                    const cost = parseInt(e.target.dataset.cost);
+                    const name = e.target.dataset.name;
+                    redeemPoints(cost, name, e.target);
+                };
+            });
+        };
+
+        const updatePointsInFirestore = async (newPoints) => {
+            if (!userId || !db) {
+                currentPoints = newPoints;
+                renderCurrentPage();
+                return;
+            }
+            isLoading = true;
+            try {
+                await updateDoc(getProfileDocRef(), { currentPoints: newPoints });
+            } catch (e) {
+                console.error("Error updating points:", e);
+                showModal('เกิดข้อผิดพลาด', 'ไม่สามารถอัปเดตคะแนนในฐานข้อมูลได้', hideModal);
+            } finally {
+                isLoading = false;
+                renderCurrentPage();
+            }
+        };
+
+        const addTransaction = async (type, amount, description) => {
+            if (!userId || !db) {
+                transactions.unshift({ id: Date.now(), type, amount, description, timestamp: { toDate: () => new Date() } });
+                return;
+            }
+            try {
+                await addDoc(getTransactionsColRef(), { type, amount, description, timestamp: serverTimestamp() });
+            } catch (e) { console.error("Error adding transaction:", e); }
+        };
+
+        const simulateEarn = async (amount = 100) => {
+            if (isLoading) return;
+            isLoading = true;
+            const originalButtonContent = navButtons['EARNINGS'].innerHTML;
+            navButtons['EARNINGS'].innerHTML = `<div class="loading-spinner mr-2"></div> <span class="text-xs mt-1">กำลังรับ...</span>`;
+            navButtons['EARNINGS'].disabled = true;
+            try {
+                const newPoints = currentPoints + amount;
+                await updatePointsInFirestore(newPoints);
+                await addTransaction('EARN', amount, 'สะสมคะแนนจากการซื้อ (จำลอง)');
+                showModal('สะสมคะแนนสำเร็จ', `<p class="text-lg">คุณได้รับ <b>${amount} Point</b> เรียบร้อยแล้ว!</p>`, hideModal);
+            } catch (e) {
+                console.error("Error during simulated earn:", e);
+                showModal('ข้อผิดพลาด', 'เกิดปัญหาในการสะสมคะแนน', hideModal);
+            } finally {
+                isLoading = false;
+                navButtons['EARNINGS'].innerHTML = originalButtonContent;
+                navButtons['EARNINGS'].disabled = false;
+                renderCurrentPage();
+            }
+        };
+
+        const redeemPoints = async (cost, rewardName, buttonElement = null) => {
+            if (currentPoints < cost) {
+                showModal('เกิดข้อผิดพลาด', 'คะแนนไม่เพียงพอสำหรับการแลกรางวัลนี้!', hideModal);
+                return;
+            }
+            if (isLoading) return;
+            isLoading = true;
+            if (buttonElement) {
+                const originalButtonContent = buttonElement.innerHTML;
+                buttonElement.innerHTML = `<span class="loading-spinner"></span> กำลังแลก`;
+                buttonElement.disabled = true;
+                buttonElement.classList.add('opacity-50');
+                try {
+                    const newPoints = currentPoints - cost;
+                    await updatePointsInFirestore(newPoints);
+                    await addTransaction('REDEEM', cost, `แลกรางวัล: ${rewardName}`);
+                    hideModal();
+                    showModal('แลกรางวัลสำเร็จ', `<p class="text-lg text-green-600">การแลกรางวัล <b>${rewardName}</b> สำเร็จแล้ว</p>`, hideModal);
+                } catch (e) {
+                    console.error("Error during redemption:", e);
+                    showModal('ข้อผิดพลาด', 'เกิดปัญหาในการแลกรางวัล', hideModal);
+                } finally {
+                    isLoading = false;
+                    buttonElement.innerHTML = originalButtonContent;
+                    buttonElement.disabled = false;
+                    buttonElement.classList.remove('opacity-50');
+                    renderCurrentPage();
+                }
+            }
+        };
+
+        // --- Views ---
+        const renderHomeView = () => {
+            mainContent.innerHTML = `
+                <div class="flex flex-col items-center p-4 space-y-6 bg-gray-100">
+                    <p class="text-xs text-gray-400 text-center break-words mt-4">User ID: ${userId || 'Loading...'}</p>
+                    <div class="w-full bg-white rounded-2xl shadow-xl p-8 flex flex-col items-center space-y-8 max-w-md">
+                        <h2 id="points-display" class="text-5xl font-extrabold text-gray-900 mt-4">${currentPoints.toLocaleString()}</h2>
+                        <p class="text-xl font-semibold text-gray-500 -mt-6">Point</p>
+                        <div class="flex flex-col items-center space-y-3 mt-4">
+                            <div class="qr-code-wrapper-v2">
+                                <div id="qrcode-canvas"></div>
+                            </div>
+                            <p class="text-base font-semibold text-green-600">Scan QR</p>
+                            <p class="text-xs text-gray-400 text-center">รหัสนี้ใช้สำหรับสะสมแต้ม</p>
+                        </div>
+                        <button id="redeem-btn-home" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 rounded-xl shadow-md transition duration-200 text-lg">
+                            Redeem rewards
+                        </button>
+                    </div>
+                </div>
+            `;
+            // Generate the QR Code with the current User ID (content includes userId and email if available)
+            const qrContent = userId ? JSON.stringify({ uid: userId, email: userEmail || null }) : '';
+            renderQRCode('qrcode-canvas', qrContent, 200);
+
+            document.getElementById('redeem-btn-home').onclick = showRedeemModal;
+        };
+
+        const renderActivityView = () => {
+            const hasTransactions = transactions.length > 0;
+            const transactionListHtml = hasTransactions ? transactions.map(tx => {
+                const typeClass = tx.type === 'EARN' ? 'text-green-600' : 'text-red-600';
+                const sign = tx.type === 'EARN' ? '+' : '-';
+                const dateStr = tx.timestamp?.toDate ? new Date(tx.timestamp.toDate()).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }) : '...';
+                return `
+                    <div class="flex justify-between items-center p-4 bg-white rounded-xl shadow-sm border border-gray-100 max-w-md mx-auto">
+                        <div class="flex flex-col">
+                            <span class="font-semibold ${typeClass}">${tx.type === 'EARN' ? 'สะสมคะแนน' : 'แลกคะแนน'}</span>
+                            <span class="text-sm text-gray-500">${tx.description}</span>
+                        </div>
+                        <div class="text-right">
+                            <span class="font-bold text-lg ${typeClass}">${sign} ${tx.amount.toLocaleString()}</span>
+                            <span class="block text-xs text-gray-400">${dateStr}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('') : `
+                <p class="text-center text-gray-500 p-8 bg-white rounded-xl shadow-lg max-w-md mx-auto">ยังไม่มีกิจกรรมการใช้จ่ายหรือสะสมคะแนน</p>
+            `;
+            mainContent.innerHTML = `
+                <div class="p-4 space-y-4 bg-gray-100">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6 mt-4 max-w-md mx-auto px-4">ประวัติกิจกรรม (${transactions.length})</h2>
+                    <div class="space-y-3">${transactionListHtml}</div>
+                </div>
+            `;
+        };
+
+        const renderPlaceholder = (title, description = "ยังอยู่ระหว่างการพัฒนา (จำลอง)") => {
+            mainContent.innerHTML = `
+                <div class="p-8 text-center text-gray-500 bg-gray-100">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 mt-4">${title}</h2>
+                    <p>${description}</p>
+                    <div class="mt-8">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 text-gray-300 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderCurrentPage = () => {
+            Object.keys(navButtons).forEach(key => {
+                const button = navButtons[key];
+                if (key === currentPage) button.classList.add('active'); else button.classList.remove('active');
+            });
+
+            // Update profile display & button states
+            if (!isAuthReady) {
+                userDisplay.textContent = 'เชื่อมต่อ...';
+                btnOpenLogin.classList.remove('hidden');
+                btnSignout.classList.add('hidden');
+            } else {
+                if (userId) {
+                    userDisplay.textContent = userEmail ? `${userEmail}` : `UID: ${userId.substring(0,8)}...`;
+                    btnOpenLogin.classList.add('hidden');
+                    btnSignout.classList.remove('hidden');
+                } else {
+                    userDisplay.textContent = '';
+                    btnOpenLogin.classList.remove('hidden');
+                    btnSignout.classList.add('hidden');
+                }
+            }
+
+            if (!isAuthReady) {
+                mainContent.innerHTML = `<div class="p-8 text-center text-red-500 bg-gray-100">กำลังเชื่อมต่อระบบ<div class="mt-4 animate-pulse text-2xl">...</div></div>`;
+                return;
+            }
+
+            switch (currentPage) {
+                case 'HOME': renderHomeView(); break;
+                case 'ACTIVITY': renderActivityView(); break;
+                case 'EARNINGS': renderPlaceholder('Earnings - ข้อมูลการรับคะแนน', 'ปุ่ม Earn (ทดสอบ) ด้านล่างใช้จำลองการสะสมแต้ม'); break;
+                case 'LOCATION': renderPlaceholder('Location - แผนที่สาขา'); break;
+                default: renderHomeView(); break;
+            }
+
+            // Update points display if present
+            const pointsDisplay = document.getElementById('points-display');
+            if (pointsDisplay) pointsDisplay.textContent = currentPoints.toLocaleString();
+
+            // Always update QR after rendering (in case userId changed)
+            const qrEl = document.getElementById('qrcode-canvas');
+            if (qrEl) {
+                const qrContent = userId ? JSON.stringify({ uid: userId, email: userEmail || null }) : '';
+                renderQRCode('qrcode-canvas', qrContent, 200);
+            }
+        };
+
+        // --- Firebase Init & Listeners ---
+        const initFirebase = async () => {
+            if (Object.keys(firebaseConfig).length === 0) {
+                console.warn("Firebase config is missing. Running in mock mode.");
+                userId = crypto.randomUUID();
+                userEmail = null;
+                currentPoints = 9999;
+                isAuthReady = true;
+                renderCurrentPage();
+                return;
+            }
+
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                const signIn = async () => {
+                    try {
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (e) {
+                        console.error("Firebase Sign-in failed, trying anonymously:", e);
+                        await signInAnonymously(auth);
+                    }
+                };
+                await signIn();
+
+                onAuthStateChanged(auth, (user) => {
+                    userId = user ? user.uid : null;
+                    userEmail = user ? (user.email || null) : null;
+                    isAuthReady = true;
+                    if (userId) setupDataListeners(); // only if real db present
+                    renderCurrentPage();
+                });
+            } catch (e) {
+                console.error("Firebase initialization error:", e);
+                isAuthReady = true;
+                showModal('ข้อผิดพลาด', 'ไม่สามารถเชื่อมต่อ Firebase ได้ ลองโหลดหน้าเว็บอีกครั้ง', hideModal);
+                renderCurrentPage();
+            }
+        };
+
+        const setupDataListeners = () => {
+            if (!db || !userId) return;
+            onSnapshot(getProfileDocRef(), (docSnap) => {
+                if (docSnap.exists()) {
+                    currentPoints = docSnap.data().currentPoints || 0;
+                } else {
+                    setDoc(getProfileDocRef(), { currentPoints: 9999, userId: userId, createdAt: serverTimestamp() }, { merge: true })
+                        .then(() => currentPoints = 9999)
+                        .catch(e => console.error("Error setting initial profile:", e));
+                }
+                renderCurrentPage();
+            }, (err) => {
+                console.error("Error listening to profile:", err);
+            });
+
+            const q = query(getTransactionsColRef(), orderBy('timestamp', 'desc'));
+            onSnapshot(q, (snapshot) => {
+                transactions = snapshot.docs.map(d => ({ id: d.id, ...d.data(), timestamp: d.data().timestamp }));
+                if (currentPage === 'ACTIVITY') renderCurrentPage();
+            }, (err) => { console.error("Error listening to transactions:", err); });
+        };
+
+        // --- Auth UI & Functions ---
+        const showLoginModal = (prefillEmail = '') => {
+            const content = `
+                <div class="space-y-3">
+                    <input id="login-email" type="email" placeholder="อีเมล" value="${prefillEmail}" class="w-full border rounded-lg px-3 py-2" />
+                    <input id="login-password" type="password" placeholder="รหัสผ่าน (อย่างน้อย 6 ตัว)" class="w-full border rounded-lg px-3 py-2" />
+                    <div class="flex space-x-2">
+                        <button id="btn-login-now" class="flex-1 bg-green-500 text-white py-2 rounded-lg">เข้าสู่ระบบ</button>
+                        <button id="btn-signup-now" class="flex-1 bg-blue-500 text-white py-2 rounded-lg">สมัครใหม่</button>
+                    </div>
+                    <p class="text-xs text-gray-500">หรือ <button id="btn-login-anon" class="text-sm text-indigo-600 underline">เข้าสู่ระบบแบบไม่ระบุตัวตน (ทดลอง)</button></p>
+                </div>
+            `;
+            showModal('เข้าสู่ระบบ / สมัครสมาชิก', content, () => {});
+            document.getElementById('btn-login-now').onclick = handleSignIn;
+            document.getElementById('btn-signup-now').onclick = handleSignUp;
+            document.getElementById('btn-login-anon').onclick = async () => {
+                hideModal();
+                try {
+                    await signInAnonymously(auth);
+                } catch (e) { console.error("Anon signin error:", e); showModal('ข้อผิดพลาด', 'ไม่สามารถเข้าสู่ระบบแบบไม่ระบุตัวตนได้', hideModal); }
+            };
+        };
+
+        const handleSignUp = async () => {
+            const email = document.getElementById('login-email').value.trim();
+            const pass = document.getElementById('login-password').value;
+            if (!email || pass.length < 6) { alert('กรุณากรอกอีเมลและรหัสผ่านอย่างน้อย 6 ตัว'); return; }
+            try {
+                const res = await createUserWithEmailAndPassword(auth, email, pass);
+                // after successful signup, create profile in firestore
+                userId = res.user.uid;
+                userEmail = res.user.email || null;
+                if (db) {
+                    await setDoc(getProfileDocRef(), { currentPoints: 9999, userId: userId, email: userEmail, createdAt: serverTimestamp() }, { merge: true });
+                }
+                hideModal();
+                renderCurrentPage();
+            } catch (e) {
+                console.error("Signup error:", e);
+                showModal('ข้อผิดพลาด', `สมัครสมาชิกไม่สำเร็จ: ${e.message || e}`, hideModal);
+            }
+        };
+
+        const handleSignIn = async () => {
+            const email = document.getElementById('login-email').value.trim();
+            const pass = document.getElementById('login-password').value;
+            if (!email || !pass) { alert('กรุณากรอกอีเมลและรหัสผ่าน'); return; }
+            try {
+                const res = await signInWithEmailAndPassword(auth, email, pass);
+                userId = res.user.uid;
+                userEmail = res.user.email || null;
+                // ensure profile doc exists
+                if (db) {
+                    await setDoc(getProfileDocRef(), { userId, email: userEmail }, { merge: true });
+                }
+                hideModal();
+                renderCurrentPage();
+            } catch (e) {
+                console.error("Signin error:", e);
+                showModal('ข้อผิดพลาด', `เข้าสู่ระบบไม่สำเร็จ: ${e.message || e}`, hideModal);
+            }
+        };
+
+        const handleSignOut = async () => {
+            if (!auth) return;
+            try {
+                await signOut(auth);
+                // reset local state for safety
+                userId = null;
+                userEmail = null;
+                currentPoints = 0;
+                transactions = [];
+                isAuthReady = true;
+                renderCurrentPage();
+            } catch (e) {
+                console.error("Signout error:", e);
+                showModal('ข้อผิดพลาด', 'ออกจากระบบไม่สำเร็จ', hideModal);
+            }
+        };
+
+        // --- Events ---
+        const setupEventListeners = () => {
+            navButtons['HOME'].onclick = () => { currentPage = 'HOME'; renderCurrentPage(); };
+            navButtons['EARNINGS'].onclick = () => { simulateEarn(100); };
+            navButtons['LOCATION'].onclick = () => { currentPage = 'LOCATION'; renderCurrentPage(); };
+            navButtons['ACTIVITY'].onclick = () => { currentPage = 'ACTIVITY'; renderCurrentPage(); };
+
+            btnOpenLogin.onclick = () => showLoginModal();
+            btnSignout.onclick = () => handleSignOut();
+
+            document.getElementById('nav-home').classList.add('active');
+        };
+
+        // --- Start ---
+        window.onload = () => {
+            setupEventListeners();
+            initFirebase();
+            renderCurrentPage();
+        };
+    </script>
+</body>
+</html>
